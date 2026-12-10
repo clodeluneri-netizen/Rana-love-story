@@ -1,0 +1,74 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unpack ZIP archive
+        run: |
+          unzip -o "*.zip" -x ".github/*"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: 17
+
+      - name: Install dependencies & Add Android
+        run: |
+          npm install
+          npx cap add android
+          npx cap sync android
+
+      - name: Set App Icon (Рана Heart)
+        run: |
+          pip install --quiet pillow
+          python3 - << 'EOF'
+          from PIL import Image
+          import os
+          sizes = {
+              "mipmap-mdpi": (48, 108),
+              "mipmap-hdpi": (72, 162),
+              "mipmap-xhdpi": (96, 216),
+              "mipmap-xxhdpi": (144, 324),
+              "mipmap-xxxhdpi": (192, 432),
+          }
+          icon = Image.open("icon.png").convert("RGBA")
+          for folder, (sz, fg_sz) in sizes.items():
+              res_dir = f"android/app/src/main/res/{folder}"
+              os.makedirs(res_dir, exist_ok=True)
+              resized = icon.resize((sz, sz), Image.Resampling.LANCZOS)
+              resized.save(f"{res_dir}/ic_launcher.png")
+              resized.save(f"{res_dir}/ic_launcher_round.png")
+              fg_canvas = Image.new("RGBA", (fg_sz, fg_sz), (255, 214, 231, 255))
+              inner = int(fg_sz * 0.68)
+              fg_icon = icon.resize((inner, inner), Image.Resampling.LANCZOS)
+              off = (fg_sz - inner) // 2
+              fg_canvas.paste(fg_icon, (off, off), fg_icon)
+              fg_canvas.save(f"{res_dir}/ic_launcher_foreground.png")
+          EOF
+
+      - name: Build Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rana-Visual-Novel-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
